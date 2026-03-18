@@ -1,4 +1,4 @@
 {
-  "installCommand": "pnpm install",
-  "buildCommand": "pnpm run build"
+  "framework": "nextjs",
+  "installCommand": "pnpm install"
 }
