@@ -34,7 +34,7 @@ Collect the following before scoring:
 - Are they currently running Smart+ campaigns? (Yes / No)
 
 ### 3. Claude Vision Analysis
-The uploaded image + advertiser context are sent to Claude (claude-sonnet-4-20250514) 
+The uploaded image + advertiser context are sent to Claude (claude-sonnet-5-5) 
 via the Anthropic API.
 
 The signal_catalog_score will be calculated from the form inputs 
