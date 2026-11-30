@@ -1,15 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { ScoreRequest, AdvertiserContext } from "@/lib/types";
+import { getLlm, extractJsonObject, LlmConfigError } from "@/lib/llm";
 
 // Increase body size limit to 20MB to handle large base64 images
 export const config = {
   api: { bodyParser: { sizeLimit: "20mb" } },
 };
-
-const client = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
 
 function buildSignalScore(ctx: AdvertiserContext): number {
   let score = 0;
@@ -126,7 +123,10 @@ function buildSignalReasoning(ctx: AdvertiserContext, score: number): string {
 }
 
 export async function POST(req: NextRequest) {
+  // Resolved inside the try so a missing key becomes a clear JSON error.
+  let llm: ReturnType<typeof getLlm> | undefined;
   try {
+    llm = getLlm();
     const body: ScoreRequest = await req.json();
     const { advertiserContext, imageBase64, imageMediaType, imageUrl } = body;
 
@@ -170,9 +170,9 @@ export async function POST(req: NextRequest) {
           url: imageUrl!,
         };
 
-    const response = await client.messages.create({
-      model: "claude-sonnet-5-5",
-      max_tokens: 2048,
+    const response = await llm.client.messages.create({
+      model: llm.model,
+      max_tokens: llm.maxTokens,
       system: buildSystemPrompt(),
       messages: [
         {
@@ -191,22 +191,44 @@ export async function POST(req: NextRequest) {
       ],
     });
 
+    // No secrets here: provider, model, stop reason and token counts only.
+    console.log(
+      `[llm] provider=${llm.provider} model=${llm.model} stop_reason=${response.stop_reason} ` +
+        `input_tokens=${response.usage?.input_tokens ?? "?"} output_tokens=${response.usage?.output_tokens ?? "?"}`
+    );
+
     const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
+    const rawText = textBlock && textBlock.type === "text" ? textBlock.text.trim() : "";
+
+    // Reasoning models (e.g. GLM on Together) spend tokens thinking before they
+    // answer. If the cap is hit before any text comes out, say so plainly.
+    if (response.stop_reason === "max_tokens" && rawText.length === 0) {
+      console.error(`[llm] ${llm.provider}/${llm.model} hit max_tokens (${llm.maxTokens}) with no text output`);
       return NextResponse.json(
-        { error: "No response from Claude. Please try again." },
+        {
+          error:
+            `The model (${llm.model}) ran out of output tokens before producing a result. ` +
+            "Try again, or increase the token limit for this provider.",
+        },
+        { status: 502 }
+      );
+    }
+
+    if (rawText.length === 0) {
+      return NextResponse.json(
+        { error: `No response from the model (${llm.model}). Please try again.` },
         { status: 500 }
       );
     }
 
-    // Strip markdown code fences if present
-    const rawText = textBlock.text.trim().replace(/^```json\s*/i, "").replace(/```\s*$/, "");
-
-    let scoreResult;
-    try {
-      scoreResult = JSON.parse(rawText);
-    } catch {
-      console.error("Failed to parse Claude response:", rawText);
+    const scoreResult = extractJsonObject(rawText);
+    if (
+      !scoreResult ||
+      typeof scoreResult !== "object" ||
+      !("overall_creative_score" in scoreResult) ||
+      !("dimensions" in scoreResult)
+    ) {
+      console.error(`[llm] Failed to parse ${llm.provider}/${llm.model} response:`, rawText);
       return NextResponse.json(
         { error: "Failed to parse scoring response. Please try again." },
         { status: 500 }
@@ -215,20 +237,27 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(scoreResult);
   } catch (err) {
+    const providerLabel = llm?.provider === "together" ? "Together AI" : "Anthropic";
+    const keyEnvVar = llm?.apiKeyEnvVar ?? "ANTHROPIC_API_KEY";
+
+    if (err instanceof LlmConfigError) {
+      console.error("[llm] configuration error:", err.message);
+      return NextResponse.json({ error: err.message }, { status: 500 });
+    }
     if (err instanceof Anthropic.AuthenticationError) {
       return NextResponse.json(
-        { error: "Invalid API key. Check your ANTHROPIC_API_KEY in .env.local." },
+        { error: `Invalid API key for ${providerLabel}. Check ${keyEnvVar} in your environment.` },
         { status: 401 }
       );
     }
     if (err instanceof Anthropic.BadRequestError) {
-      console.error("Anthropic BadRequestError:", err.message);
-      // Extract the human-readable message from Anthropic's error body
+      console.error(`${providerLabel} BadRequestError:`, err.message);
+      // Extract the human-readable message from the provider's error body
       const apiMessage = (err as { error?: { error?: { message?: string } } }).error?.error?.message ?? err.message;
       // Surface billing errors clearly
       if (apiMessage.toLowerCase().includes("credit balance")) {
         return NextResponse.json(
-          { error: "Your Anthropic API credit balance is too low. Please add credits at console.anthropic.com → Plans & Billing." },
+          { error: `Your ${providerLabel} API credit balance is too low. Please add credits in the provider console.` },
           { status: 402 }
         );
       }

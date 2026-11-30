@@ -37,6 +37,17 @@ Collect the following before scoring:
 The uploaded image + advertiser context are sent to Claude (claude-sonnet-5-5) 
 via the Anthropic API.
 
+#### Provider switch (optional)
+`lib/llm.ts` picks the backend from the `LLM_PROVIDER` environment variable:
+
+- unset / anything else → Anthropic, model `claude-sonnet-5-5` (default)
+- `together` → Together AI via its Anthropic-compatible Messages API,
+  model `zai-org/GLM-5.3-Flash`, using `TOGETHER_API_KEY`
+
+Each request logs a `[llm] provider=... model=...` line (no secrets) so the
+active backend is visible in Vercel logs. API keys come from the environment
+only; see `.env.local.example`.
+
 The signal_catalog_score will be calculated from the form inputs 
 (pixel installed, catalog ready, SKU count, Smart+ usage).
 
