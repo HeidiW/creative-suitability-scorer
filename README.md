@@ -51,6 +51,21 @@ only; see `.env.local.example`.
 The signal_catalog_score will be calculated from the form inputs 
 (pixel installed, catalog ready, SKU count, Smart+ usage).
 
+### 3b. Batch Scoring (CSV)
+Switch to **Batch CSV** in the header to score many creatives in one go.
+
+- Upload a CSV with one row per creative. An `image_url` column is required
+  (publicly reachable http/https URL). Download the template from the page.
+- Optional per-row columns override the on-screen defaults:
+  `advertiser_name`, `industry`, `campaign_objective`, `creative_style`,
+  `has_tiktok_pixel`, `has_product_catalog`, `active_skus`, `running_smart_plus`.
+  Blank or unrecognised values fall back to the defaults and are flagged.
+- Any other columns (e.g. `creative_id`) are passed through to the results.
+- Rows are scored three at a time through the same `/api/score` route, with
+  automatic retry on rate limits. Limit: 200 rows per batch. Keep the tab open.
+- **Download CSV** gives one row per creative with every dimension score and
+  reasoning, the recommendation, strengths/improvements, and any error.
+
 ### 4. Results Display
 A clean results page with:
 - Overall creative score as a large visual (circular progress or score badge)

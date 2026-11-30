@@ -4,6 +4,7 @@ import { useState } from "react";
 import UploadZone from "@/components/UploadZone";
 import AdvertiserForm from "@/components/AdvertiserForm";
 import ScoreResults from "@/components/ScoreResults";
+import BatchScorer from "@/components/BatchScorer";
 import { AdvertiserContext, ScoreResult } from "@/lib/types";
 
 const DEFAULT_CONTEXT: AdvertiserContext = {
@@ -25,8 +26,10 @@ type ImageData = {
 };
 
 type AppState = "form" | "loading" | "results";
+type Mode = "single" | "batch";
 
 export default function Home() {
+  const [mode, setMode] = useState<Mode>("single");
   const [appState, setAppState] = useState<AppState>("form");
   const [imageData, setImageData] = useState<ImageData>({});
   const [context, setContext] = useState<AdvertiserContext>(DEFAULT_CONTEXT);
@@ -93,14 +96,34 @@ export default function Home() {
           </div>
           <div className="h-5 w-px bg-gray-200" />
           <span className="text-sm font-semibold text-gray-900">Creative Suitability Scorer</span>
-          <span className="ml-auto text-xs text-gray-400 font-medium hidden sm:block">
-            Internal Tool · TikTok Ad Readiness
-          </span>
+          <div className="ml-auto flex items-center gap-3">
+            {appState !== "loading" && (
+              <div className="flex gap-1 p-1 bg-gray-100 rounded-lg">
+                {(["single", "batch"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMode(m)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                      mode === m ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
+                    }`}
+                  >
+                    {m === "single" ? "Single" : "Batch CSV"}
+                  </button>
+                ))}
+              </div>
+            )}
+            <span className="text-xs text-gray-400 font-medium hidden sm:block">
+              Internal Tool · TikTok Ad Readiness
+            </span>
+          </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        {appState === "results" && result ? (
+        {mode === "batch" ? (
+          <BatchScorer context={context} onContextChange={setContext} />
+        ) : appState === "results" && result ? (
           <ScoreResults
             result={result}
             advertiserName={context.advertiserName}
